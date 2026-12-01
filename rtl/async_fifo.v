@@ -3,7 +3,8 @@
 
 module async_fifo #(
     parameter   DEPTH = 8,
-                DW    = 10
+                DW    = 10,
+                N     = 2
 )(
     input wire          w_clk,
     input wire          w_rst_n,
@@ -15,8 +16,13 @@ module async_fifo #(
     input wire          rd_en,
 
     output reg [DW-1:0] rd_data,
+    output reg [$clog2(DEPTH):0]   wr_count,
+    output reg [$clog2(DEPTH):0]   rd_count,
     output reg          full,
-    output reg          empty
+    output reg          almost_full,
+    output reg          empty,
+    output reg          almost_empty
+
 );
 
 localparam AW = $clog2(DEPTH);          // DEPTH 이상 최소 2의 거듭제곱값(PTR WIDTH)
@@ -37,6 +43,9 @@ wire [AW:0] sync_rptr_bin = gray2bin(sync_rptr);
 
 wire [AW:0] wptr_next = wptr + {{AW{1'b0}},wr_accept};
 wire [AW:0] rptr_next = rptr + {{AW{1'b0}},rd_accept};
+
+wire [AW:0] wcnt = wptr_next - sync_rptr_bin;
+wire [AW:0] rcnt = sync_wptr_bin - rptr_next;
 
 reg [DW-1:0] mem [0:REAL_DEPTH-1];
 
@@ -112,10 +121,38 @@ always @(posedge w_clk or negedge w_rst_n_sync) begin
     else full <= 0;
 end
 
+always @(posedge w_clk or negedge w_rst_n_sync) begin
+    if(!w_rst_n_sync) begin
+        wr_count <= 0;
+        almost_full <= 0;
+    end
+    else begin
+        almost_full <= 0;
+        wr_count <= wcnt;
+        if (wcnt >= (REAL_DEPTH - N)) begin
+            almost_full <= 1;
+        end
+    end
+end
+
 always @(posedge r_clk or negedge r_rst_n_sync) begin
     if(!r_rst_n_sync) empty <= 1;
     else if(rptr_next == sync_wptr_bin) empty <= 1;
     else empty <= 0;
+end
+
+always @(posedge r_clk or negedge r_rst_n_sync) begin
+    if(!r_rst_n_sync) begin
+        rd_count <= 0;
+        almost_empty <= 1;
+    end
+    else begin
+        rd_count <= rcnt;
+        almost_empty <= 0;
+        if (rcnt <= N) begin
+            almost_empty <= 1;
+        end
+    end
 end
 
 function [AW:0] gray2bin (input [AW:0] gray);
