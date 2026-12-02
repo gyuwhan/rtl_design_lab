@@ -62,6 +62,7 @@
 - **포트**
   - 입력: `w_clk`, `w_rst_n`, `wr_en`, `wr_data[DW-1:0]`, `r_clk`, `r_rst_n`, `rd_en`
   - 출력: `full`, `rd_data[DW-1:0]`, `empty`
+  - 확장 출력(`almost_full`, `wr_count`, `almost_empty`, `rd_count`)과 파라미터 `N`은 8절
 - **리셋**: 두 리셋 모두 모듈 안에서 리셋 동기화기(`reset_sync`)로 동기화한다. async assert / sync deassert, active low.
   - `w_rst_n`: `wptr`, `gray_wptr`, `sync_rptr` 2FF(두 단 모두), `full` = 0
   - `r_rst_n`: `rptr`, `gray_rptr`, `sync_wptr` 2FF(두 단 모두), `rd_data` = 0, `empty` = 1
@@ -189,7 +190,7 @@ TB에서 무엇을 보면 사양이 맞는지 알 수 있는지, 사양 항목 �
   - `{}`로 감싸 부호 없는 값으로 나머지를 계산한다(`$random`은 음수도 나옴).
 - seed: `w_seed = 2`, `r_seed = 1`. 도메인마다 따로 두고 값도 다르게 한다(같은 변수를 두 갈래가 쓰면 호출 순서가 섞이고, 같은 값이면 두 쪽 난수가 묶인다).
 
-**확률**: 실제로 들어가는 양은 확률 × 클럭 주파수라서, 빠른 클럭 쪽 25%, 느린 클럭 쪽 60%로 둔다. 파라미터로 두고 `-P`로 설정마다 바꾼다.
+**확률**: ... 파라미터로 두고 `-P`로 설정마다 바꾼다. 기본값은 쓰기가 빠른 설정(`WCYCLE = 10`, `RCYCLE = 27.027`, `WR_PROB = 25`, `RD_PROB = 60`)이다.
 
 | 설정 | `WR_PROB` | `RD_PROB` | 초당 쓰기 | 초당 읽기 |
 |---|---|---|---|---|
@@ -210,8 +211,8 @@ TB에서 무엇을 보면 사양이 맞는지 알 수 있는지, 사양 항목 �
 
 **끝내기**
 1. `disable` 뒤 `wr_en = 0`, `rd_en = 0`
-2. 비우기: `rd_en = 1`로 두고, TB 개수가 0이 될 때까지 `r_clk` 상승 에지를 기다린다. 최대 100번, 넘으면 타임아웃 에러.
-3. `rd_en = 0`, `r_clk` 상승 에지를 하나 더 기다린다(마지막 읽기 비교가 그 에지에서 일어남). 그다음 negedge에서 PASS/FAIL과 네 가지 횟수를 출력한다.
+2. 비우기: `rd_en = 1`로 두고, TB 개수가 0이 될 때까지 `r_clk` 하강 에지를 기다린다. 최대 `TIMEOUT`(100)번, 그래도 0이 아니면 TIMEOUT 에러.
+3. `rd_en = 0`, `r_clk`·`w_clk` 상승 에지를 번갈아 4번씩 기다린다(마지막 읽기 비교, 양쪽 sync 반영). 그 뒤 포인터 = TB 개수 mod `2^(AW+1)`, `full = 0`, `empty = 1`, `wr_count = rd_count = 0`, `almost_full = 0`, `almost_empty = 1`을 확인하고 PASS/FAIL과 네 가지 횟수를 출력한다.
 
 **통과 기준**: 두 설정 모두 error 0, 네 가지 횟수 모두 0보다 크다.
 
@@ -313,7 +314,7 @@ Vivado 2025.2, xc7a35t, out_of_context. `scripts/vivado_synth_2clk.tcl`로 `w_cl
 - 포트
   - 쓰기 도메인: `almost_full`(1비트, 남은 칸이 N개 이하), `wr_count`(AW+1비트, 쓰기 쪽에서 본 저장 개수)
   - 읽기 도메인: `almost_empty`(1비트, 저장 개수가 N개 이하), `rd_count`(AW+1비트, 읽기 쪽에서 본 저장 개수)
-- 파라미터: `N = 2`(almost 임계값)
+- 파라미터: `N = 2`(almost 임계값). `N < REAL_DEPTH`로 쓴다(같거나 크면 almost 플래그가 뜻을 잃는다).
 - 계산
   - 쓰기 쪽: `wcnt = wptr_next - sync_rptr_bin`. `wr_count = wcnt`, `almost_full = (wcnt >= REAL_DEPTH - N)`
   - 읽기 쪽: `rcnt = sync_wptr_bin - rptr_next`. `rd_count = rcnt`, `almost_empty = (rcnt <= N)`
@@ -368,3 +369,29 @@ sync 값이 바뀌는 행만 골라 적었다(실제 37MHz 간격은 반영하�
 - 참조 모델 `wr_cnt - rd_cnt`와 비교해 `wr_count`는 같거나 크고, `rd_count`는 같거나 작은지. 상대 포인터 변화가 멈추면 3번째 상승 에지에 같아지는지
 - 내 쪽 포인터가 오르면 그 에지 직후 almost가 바로 바뀌는지(`wr_count` 5, `rd_count` 3에서)
 - `wr_count`가 8이 되는 에지에 `full`도 1, `rd_count`가 0이 되는 에지에 `empty`도 1
+
+### 8-1. 검증 결과
+
+**직접 테스트** (리셋 → full까지 쓰기 → 하나씩 읽기 → empty까지 읽기 → 다시 쓰기)
+- 리셋 직후: almost_full=0, almost_empty=1, wr_count=rd_count=0
+- 쓰기 쪽: 쓰기를 받은 에지 직후 wr_count가 바로 늘어남. 6에서 almost_full, 8에서 full
+- 읽기가 쓰기 쪽에 반영되는 시점: 읽기 에지 뒤 3번째 w_clk 상승 에지 직후 wr_count·full이 바뀜
+  (gray_rptr → ff1 → ff2 → wr_count)
+- 읽기 쪽: 읽기 에지 직후 rd_count가 바로 줄어듦. 2 이하에서 almost_empty, 0에서 empty
+- 쓰기가 읽기 쪽에 반영되는 시점: 쓰기 에지 뒤 3번째 r_clk 상승 에지 직후 rd_count·empty가 바뀜
+- 포인터가 DEPTH를 넘는 경우: wptr 0→11, rptr 0→8까지 진행하며 위 동작 같음
+- 쓰기·읽기를 멈추면 3번째 상승 에지 뒤 wr_count = rd_count = 3(실제 개수와 같아짐)
+- 랜덤 뒤 비우기를 끝내고 기다리면 포인터 = TB 개수 mod 16, 개수 0, empty = 1
+
+**검사기** (각 클럭 negedge마다)
+- full ⇔ wr_count == REAL_DEPTH, empty ⇔ rd_count == 0
+- wr_count ≥ REAL_DEPTH−N ⇔ almost_full, rd_count ≤ N ⇔ almost_empty
+- 오차 방향: wr_count ≥ 실제 개수, rd_count ≤ 실제 개수
+  (상대 쪽 값이 늦게 와서 쓰기 쪽은 많게, 읽기 쪽은 적게 봄 → 넘치거나 비었는데 읽는 일이 없음)
+
+**랜덤 (1000사이클, 두 설정)**
+
+| 설정 | 확률(쓰기 / 읽기) | full | empty | 무시된 쓰기 | 무시된 읽기 | 결과 |
+|---|---|---|---|---|---|---|
+| 쓰기가 빠름 (100 / 37MHz) | 25 / 60 | 145 | 40 | 35 | 24 | PASS |
+| 쓰기가 느림 (37 / 100MHz) | 60 / 25 | 10 | 209 | 5 | 52 | PASS |
