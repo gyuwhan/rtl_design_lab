@@ -81,78 +81,84 @@ initial begin
     rst_dst_n = 0;
     pulse_src = 0;
 
-    #20; //20ns
+    #20; // 20ns
+    check_pulse(0);
     rst_src_n = 1;
     rst_dst_n = 1;
-    pulse_src = 1;
-    check_pulse(0);
 
-    #10; //30ns
+    #50; // 70ns
+    check_pulse(0);
+    pulse_src = 1;
+
+    #10; // 80ns
     pulse_src = 0;
     check_pulse(0);
 
-    #50; //80ns
-    pulse_src = 1;
-    check_pulse(1);
-
-    #10; //90ns
-    pulse_src = 0;
-    check_pulse(0);
-
-    #30; //120ns
-    check_pulse(1);
-
-    #20; //140ns
-    check_pulse(0);
-
-    #10; //150ns
-    pulse_src = 1;
-
-    #10; //160ns
-    pulse_src = 0;
-    check_pulse(0);
-
-    #30; //190ns
+    #50; // 130ns
     check_pulse(1);
     pulse_src = 1;
 
-    #20; //210ns
+    #10; // 140ns
+    pulse_src = 0;
+    check_pulse(0);
+
+    #30; // 170ns
+    check_pulse(1);
+
+    #20; // 190ns
+    check_pulse(0);
+
+    #10; // 200ns
+    pulse_src = 1;
+
+    #10; // 210ns
+    pulse_src = 0;
+    check_pulse(0);
+
+    #30; // 240ns
+    check_pulse(1);
+    pulse_src = 1;
+
+    #20; // 260ns
     pulse_src = 0;
 
-    #10; //220ns
+    #10; // 270ns
     check_pulse(0);
 
-    #30; //250ns
+    #30; // 300ns
     check_pulse(0);
-    check_cnt(5,3);
+    check_cnt(5, 3);
     rst_dst_n = 0;
 
-    #20; //270ns
+    #20; // 320ns
     check_pulse(0);
     rst_dst_n = 1;
 
-    #50; //320ns
+    #80; // 400ns
+    check_pulse(0);
+
+    #20; // 420ns
     check_pulse(1);
 
-    #30; //350ns
+    #30; // 450ns
     check_pulse(0);
     pulse_src = 1;
 
-    #10; //360ns
+    #10; // 460ns
     pulse_src = 0;
 
-    #10; //370ns
+    #10; // 470ns
     rst_src_n = 0;
     rst_dst_n = 0;
 
-    #30; //400ns
+    #30; // 500ns
     check_pulse(0);
     rst_src_n = 1;
     rst_dst_n = 1;
 
-    #50; //450ns
+    #100; // 600ns
     check_pulse(0);
-    check_cnt(6,4);
+    check_cnt(6, 4);
 
     if(err !== 0) $display("[%0t] FAIL: err=%0d",$time, err);
     else $display("[%0t] PASS: err=%0d",$time, err);
